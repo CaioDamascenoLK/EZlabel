@@ -1,0 +1,48 @@
+name: Release
+
+# Toda vez que o main recebe um push com uma versão nova no package.json,
+# gera o instalador do Windows e publica a release sozinho.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  versao:
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.v.outputs.versao }}
+      nova: ${{ steps.v.outputs.nova }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        run: |
+          V=$(node -p "require('./package.json').version")
+          echo "versao=$V" >> "$GITHUB_OUTPUT"
+          if git ls-remote --tags origin "refs/tags/v$V" | grep -q .; then
+            echo "nova=false" >> "$GITHUB_OUTPUT"
+            echo "A versão v$V já tem release, nada a fazer."
+          else
+            echo "nova=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  windows:
+    needs: versao
+    if: needs.versao.outputs.nova == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Gerar instalador e publicar release
+        run: npx electron-builder --win --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

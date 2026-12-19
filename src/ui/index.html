@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>EZlabel</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside class="lateral">
+    <header class="marca">
+      <div class="logo"><span>EZ</span></div>
+      <div>
+        <h1>EZlabel</h1>
+        <p>Etiquetas 10×15 sem limite</p>
+      </div>
+    </header>
+
+    <label id="soltar" class="soltar" tabindex="0">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <strong>Arraste o PDF do Mercado Livre aqui</strong>
+      <small>ou clique pra escolher</small>
+    </label>
+
+    <section class="opcoes">
+      <h2>Opções</h2>
+      <div class="grupo">
+        <span class="rotulo">DACE / nota fiscal</span>
+        <div class="segmentos" data-opcao="dace">
+          <button data-valor="faixa">Na etiqueta</button>
+          <button data-valor="pagina">Folha separada</button>
+          <button data-valor="nao">Não incluir</button>
+        </div>
+      </div>
+      <div class="grupo">
+        <span class="rotulo">Ordem</span>
+        <div class="segmentos" data-opcao="ordenar">
+          <button data-valor="original">Original</button>
+          <button data-valor="sku">Por produto</button>
+          <button data-valor="nome">Por nome</button>
+        </div>
+      </div>
+      <label class="chave"><input type="checkbox" data-opcao="produto"><span></span>Mostrar produto e quantidade</label>
+      <label class="chave"><input type="checkbox" data-opcao="numerar"><span></span>Numerar etiquetas (1/12)</label>
+    </section>
+
+    <section class="lista" id="lista" hidden>
+      <h2>Etiquetas <span id="contagem"></span></h2>
+      <ul id="itens"></ul>
+    </section>
+
+    <footer class="rodape">v<span id="versao"></span> · feito pelo Caio</footer>
+  </aside>
+
+  <main class="principal">
+    <div class="barra">
+      <div id="status" class="status">Nenhum arquivo aberto</div>
+      <div class="acoes">
+        <button id="btnAbrir" class="btn" disabled>Abrir pra imprimir</button>
+        <button id="btnSalvar" class="btn primario" disabled>Salvar PDF</button>
+      </div>
+    </div>
+    <div id="avisos" class="avisos" hidden></div>
+    <div class="previa">
+      <div id="vazio" class="vazio">
+        <div class="etiqueta-fake">
+          <div class="l1"></div><div class="l2"></div><div class="barras"></div><div class="l3"></div><div class="faixa"></div>
+        </div>
+        <p>A prévia das etiquetas aparece aqui.</p>
+        <small>Na hora de imprimir, use <b>tamanho real (100%)</b> e papel <b>10×15 cm</b>.</small>
+      </div>
+      <iframe id="quadro" title="Prévia" hidden></iframe>
+      <div id="carregando" class="carregando" hidden><div class="giro"></div>Convertendo…</div>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+node_modules/
+dist/
+*.log
+# PDFs de etiqueta têm dados de clientes: nunca subir
+*.pdf

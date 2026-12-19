@@ -1,0 +1,49 @@
+{
+  "name": "ezlabel",
+  "productName": "EZlabel",
+  "version": "0.1.0",
+  "description": "Converte etiquetas do Mercado Livre para impressora térmica 10x15, com a DACE/DANFE na mesma etiqueta.",
+  "main": "src/main.js",
+  "author": "Caio Damasceno de Carvalho",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "teste": "node test/teste.mjs",
+    "dist": "electron-builder --win"
+  },
+  "dependencies": {
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "4.10.38",
+    "qrcode": "1.5.4"
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "com.caiodamasceno.ezlabel",
+    "productName": "EZlabel",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "build/icon.png", "package.json"],
+    "asarUnpack": ["node_modules/pdfjs-dist/**/*"],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.png",
+      "artifactName": "EZlabel-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "EZlabel",
+      "runAfterFinish": true
+    },
+    "fileAssociations": [
+      { "ext": "pdf", "name": "PDF", "role": "Viewer", "description": "Abrir etiquetas no EZlabel" }
+    ],
+    "publish": [{ "provider": "github", "owner": "CaioDamascenoLK", "repo": "ezlabel", "releaseType": "release" }]
+  }
+}
