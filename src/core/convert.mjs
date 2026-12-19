@@ -4,6 +4,7 @@
 
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import QRCode from 'qrcode';
+import { code128C } from './code128.mjs';
 
 const MM = 72 / 25.4;
 
@@ -152,6 +153,45 @@ function dadosEtiqueta(cel) {
     envio: pegar(t, /Envio:\s*([\d ]+)/i).replace(/\s/g, ''),
     nome,
     cep: cepI >= 0 ? linhas[cepI].replace(/\D/g, '') : '',
+    nf: pegar(t, /\bNF:\s*(\d+)/i),
+  };
+}
+
+function dadosDanfe(cel) {
+  const linhas = cel.linhas.map(l => l.texto);
+  const t = linhas.join('\n');
+  let chave = '';
+  for (const l of linhas) {
+    const m = l.match(/(?:^|\D)(\d{44})(?:\D|$)/);
+    if (m) { chave = m[1]; break; }
+  }
+  const numero = pegar(t, /N[úu]mero\s*([\d.,]+)/i).replace(/\D/g, '');
+  // a série às vezes gruda na chave quando as colunas ficam na mesma linha
+  let serie = pegar(t, /S[ée]rie\s*(\d+)/i);
+  if (chave && serie.endsWith(chave)) serie = serie.slice(0, -chave.length);
+  if (serie.length > 3) serie = serie.slice(0, 3);
+  const prot = t.match(/(\d{15})\s+(\d{2}\/\d{2}\/\d{4}\s+[\d:]+)/);
+  const linhaRem = linhas.find(l => /^CNPJ:|^CPF:/i.test(l)) || '';
+  const iDest = linhas.findIndex(l => /^DESTINAT[ÁA]RIO:/i.test(l));
+  let ufDest = '';
+  for (let i = iDest; i >= 0 && i < linhas.length && i <= iDest + 3; i++) {
+    const m = linhas[i].match(/UF:\s*([A-Z]{2})/);
+    if (m) { ufDest = m[1]; break; }
+  }
+  return {
+    tipo: pegar(t, /(\d\s*-\s*(?:Sa[íi]da|Entrada))/i).replace(/Saida/i, 'Saída'),
+    numero,
+    serie,
+    emissao: pegar(t, /Emiss[ãa]o\s*(\d{2}\/\d{2}\/\d{4})/i),
+    protocolo: prot ? `${prot[1]} ${prot[2]}` : '',
+    remNome: pegar(t, /Remetente:\s*([^\n]+)/i),
+    remDoc: pegar(linhaRem, /(?:CNPJ|CPF):\s*([\d.\-\/]+)/i),
+    remIE: pegar(linhaRem, /INSCRI[ÇC][ÃA]O ESTADUAL:\s*(\S+)/i),
+    remUF: pegar(linhaRem, /UF:\s*([A-Z]{2})/),
+    destNome: iDest >= 0 ? linhas[iDest].replace(/^DESTINAT[ÁA]RIO:\s*/i, '').replace(/\s*UF:.*$/, '') : '',
+    destDoc: pegar(t, /DESTINAT[ÁA]RIO:[\s\S]*?(?:CNPJ|CPF)(?:\/CPF)?:\s*([\d.\-\/]+)/i),
+    destUF: ufDest,
+    chave,
   };
 }
 
@@ -241,7 +281,7 @@ export async function analisar(arquivos) {
         ultimaEtiqueta = { fonte: fonteIdx, cel, ...dadosEtiqueta(cel), ordem: etiquetas.length };
         etiquetas.push(ultimaEtiqueta);
       } else if (cel.tipo === 'dace' || cel.tipo === 'danfe') {
-        daces.push({ fonte: fonteIdx, cel, tipo: cel.tipo, dados: cel.tipo === 'dace' ? dadosDace(cel) : null, anterior: ultimaEtiqueta });
+        daces.push({ fonte: fonteIdx, cel, tipo: cel.tipo, dados: cel.tipo === 'dace' ? dadosDace(cel) : dadosDanfe(cel), anterior: ultimaEtiqueta });
       }
     }
   }
@@ -249,7 +289,10 @@ export async function analisar(arquivos) {
   // casa cada DACE com a etiqueta certa: CEP + nome; senão, a etiqueta logo antes dela
   for (const d of daces) {
     let alvo = null;
-    if (d.dados) {
+    if (d.tipo === 'danfe' && d.dados?.numero) {
+      // a etiqueta do ML traz "NF: 3237" impresso
+      alvo = etiquetas.find(e => !e.dace && e.nf && String(+e.nf) === String(+d.dados.numero));
+    } else if (d.dados) {
       const nomeD = normaliza(d.dados.destNome);
       alvo = etiquetas.find(e => !e.dace && e.cep && e.cep === d.dados.destCep && normaliza(e.nome).split(' ')[0] === nomeD.split(' ')[0])
           || etiquetas.find(e => !e.dace && e.cep && e.cep === d.dados.destCep);
@@ -302,10 +345,14 @@ function urlDace(chave) {
 async function embutirPedacos(out, srcDocs, fonte, cel) {
   const src = srcDocs[fonte];
   const res = [];
+  // folga de 1 pt pra não cortar a linha da borda no meio (menos onde a célula foi costurada)
+  const F = 1;
+  cel.pedacos.forEach((pd, i) => { pd._cima = i === 0 ? F : 0; pd._baixo = i === cel.pedacos.length - 1 ? F : 0; });
   for (const pd of cel.pedacos) {
     const pg = src.getPage(pd.pagina);
-    const emb = await out.embedPage(pg, { left: pd.x0, bottom: pd.y0, right: pd.x1, top: pd.y1 });
-    res.push({ emb, w: pd.x1 - pd.x0, h: pd.y1 - pd.y0 });
+    const box = { left: pd.x0 - F, bottom: pd.y0 - pd._baixo, right: pd.x1 + F, top: pd.y1 + pd._cima };
+    const emb = await out.embedPage(pg, box);
+    res.push({ emb, w: box.right - box.left, h: box.top - box.bottom });
   }
   return res;
 }
@@ -346,6 +393,41 @@ function faixaDace(page, fonts, d, x, y, largura, altura) {
   page.drawText(cabe(bold, d.chave.replace(/(\d{4})(?=\d)/g, '$1 '), 6, tw), { x: tx, y: ty, size: 6, font: bold });
 }
 
+// módulo de 0,254 mm: dá 2 pontos exatos em 203 dpi e 3 em 300 dpi, barras sempre retinhas
+const MODULO = 0.254 * MM;
+
+function desenharCode128(page, digitos, xCentro, y, altura) {
+  const larguras = code128C(digitos);
+  const total = larguras.reduce((s, w) => s + w, 0) * MODULO;
+  let x = xCentro - total / 2;
+  larguras.forEach((w, i) => {
+    if (i % 2 === 0) page.drawRectangle({ x, y, width: w * MODULO, height: altura, color: rgb(0, 0, 0) });
+    x += w * MODULO;
+  });
+  return total;
+}
+
+function faixaDanfe(page, fonts, d, x, y, largura, altura) {
+  const { reg, bold } = fonts;
+  page.drawRectangle({ x, y, width: largura, height: altura, borderColor: rgb(0, 0, 0), borderWidth: 0.6 });
+  const tx = x + 4, tw = largura - 8;
+  let ty = y + altura - 8.5;
+  const linha = (txt, font, tam, gap = 1.6) => {
+    page.drawText(cabe(font, txt, tam, tw), { x: tx, y: ty, size: tam, font, color: rgb(0, 0, 0) });
+    ty -= tam + gap;
+  };
+  linha(`DANFE SIMPLIFICADO - ETIQUETA    ${d.tipo || '1 - Saída'}`, bold, 6.2);
+  linha(`Nº ${Number(d.numero).toLocaleString('pt-BR')}   Série ${d.serie}   Emissão ${d.emissao}   Protocolo ${d.protocolo}`, bold, 5.8);
+  linha(`Rem.: ${d.remNome}`, reg, 5.6, 0.8);
+  linha(`        CNPJ ${d.remDoc}${d.remIE ? '   IE ' + d.remIE : ''}${d.remUF ? '   UF ' + d.remUF : ''}`, reg, 5.6);
+  linha(`Dest.: ${d.destNome}${d.destDoc ? '   ' + d.destDoc : ''}${d.destUF ? '   UF ' + d.destUF : ''}`, reg, 5.6);
+  const altBarras = ty - (y + 12);
+  desenharCode128(page, d.chave, x + largura / 2, y + 10.5, altBarras);
+  const chaveTxt = d.chave.replace(/(\d{4})(?=\d)/g, '$1 ');
+  const cw = bold.widthOfTextAtSize(chaveTxt, 6);
+  page.drawText(chaveTxt, { x: x + (largura - cw) / 2, y: y + 3.5, size: 6, font: bold });
+}
+
 export async function gerar(analise, opcoes = {}) {
   const o = { ...DEFAULTS, ...opcoes };
   const W = o.larguraMM * MM, H = o.alturaMM * MM, M = o.margemMM * MM;
@@ -369,7 +451,7 @@ export async function gerar(analise, opcoes = {}) {
     const temFaixaDace = o.dace === 'faixa' && e.dace?.dados?.chave;
     const prods = o.produto ? e.produtos : [];
     const altProd = prods.length ? Math.min(prods.length, 3) * 8 + 3 : 0;
-    const altDace = temFaixaDace ? 26 * MM : 0;
+    const altDace = temFaixaDace ? (e.dace.tipo === 'danfe' ? 28 : 26) * MM : 0;
     const altNum = o.numerar && !altProd ? 7 : 0;
     const gap = (altDace ? 1.2 * MM : 0) + (altProd ? 1 * MM : 0);
     const areaEtiq = H - 2 * M - altDace - altProd - altNum - gap;
@@ -406,7 +488,8 @@ export async function gerar(analise, opcoes = {}) {
     }
 
     if (temFaixaDace) {
-      faixaDace(page, fonts, e.dace.dados, M, M, W - 2 * M, altDace);
+      if (e.dace.tipo === 'danfe') faixaDanfe(page, fonts, e.dace.dados, M, M, W - 2 * M, altDace);
+      else faixaDace(page, fonts, e.dace.dados, M, M, W - 2 * M, altDace);
     }
 
     // DACE/DANFE completa em página própria
@@ -425,6 +508,6 @@ export function resumo(analise) {
     nome: e.nome,
     cep: e.cep,
     produtos: e.produtos,
-    documento: e.dace ? (e.dace.tipo === 'dace' ? `DACE nº ${e.dace.dados?.numero || '?'}` : 'DANFE') : '',
+    documento: e.dace ? `${e.dace.tipo === 'dace' ? 'DACE' : 'DANFE'} nº ${e.dace.dados?.numero || '?'}` : '',
   }));
 }
